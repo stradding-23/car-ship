@@ -2418,6 +2418,10 @@ try{VS=JSON.parse(localStorage.getItem(VK)||"null");}catch(e){}
 var VTYPE={car_ship:"car ship",container:"container",military:"military",ramp_gang:"ramp gang",breakbulk:"breakbulk",cg:"CG"};
 function yardUI(){var y=document.getElementById("yardsel");if(!y)return;if(YARDS.length<2){y.parentNode.style.display="none";return;}
   y.innerHTML=YARDS.map(function(n){return "<option value=\""+n+"\""+(n===YARD?" selected":"")+">"+yLab(n)+"</option>";}).join("");}
+/* one-time clean-up: EB1 rows start NOT selected (an earlier build had switched them all on and shared that) */
+setTimeout(function(){try{if(localStorage.getItem("blair_eb1_unsel_v1"))return;localStorage.setItem("blair_eb1_unsel_v1","1");var ch=false;
+  LOTS.forEach(function(L,i){if((L.yard||"Blair")!=="EB1"||!bands[i])return;bands[i].forEach(function(bd){if(!hidRows[i][hk(bd)]){hidRows[i][hk(bd)]=1;ch=true;}});applyHid(i);recount(i);});
+  if(ch){saveHid();draw();counts();renderRows();}}catch(e){}},3000);
 function setYard(y,fromVessel){if(YARDS.indexOf(y)<0||y===YARD)return;YARD=y;try{localStorage.setItem(YKEY,y);}catch(e){}
   FOC=null;try{fSave();fAll();}catch(e){}
   yardUI();if(!inY(cur))setLot(yardLots()[0]);else{draw();counts();renderRows();}
@@ -2765,7 +2769,7 @@ function paintMaps(){
   }
 }
 
-var logOpen=true,logDay="";
+var logOpen=true,logDay="",DCL={};
 function logRecs(){var out={},tl=(typeof TL!=="undefined"&&TL.logs)||{};
   Object.keys(tl).forEach(function(d){out[d]={};Object.keys(tl[d]||{}).forEach(function(k){out[d][k]=tl[d][k];});});
   ((typeof P!=="undefined"&&P.log)||[]).forEach(function(e){if(!e||!e.t)return;var dt=new Date(e.t),d=dkey(dt),hm=("0"+dt.getHours()).slice(-2)+":"+("0"+dt.getMinutes()).slice(-2);(out[d]=out[d]||{})[hm]={n:e.n,w:e.w,t:e.t};});
@@ -2775,13 +2779,15 @@ function logCard(){
   if(!logDay||ds.indexOf(logDay)<0)logDay=today;
   var rec=logs[logDay]||{},keys=Object.keys(rec),now=Date.now(),isToday=logDay===today;
   if(isToday)((TL&&TL.times)||[]).forEach(function(hm){if(keys.indexOf(hm)<0)keys.push(hm);});keys.sort();
-  var n=Object.keys(rec).length,t='<table class="lg"><tr><th>Time</th><th>Cars</th><th>Change</th></tr>',prev=null;
-  if(!keys.length)t+='<tr><td colspan="3" class="msg">Nothing logged '+(isToday?'yet today.':'that day.')+'</td></tr>';
+  var n=Object.keys(rec).length,t='<table class="lg"><tr><th>Time</th><th>Cars</th><th>Change</th><th>Avg cars/hr, last hr</th></tr>',prev=null,hist=[];
+  function lastHr(e){if(!e.t||!hist.length)return"&ndash;";var base=null;for(var q=hist.length-1;q>=0;q--){if(hist[q].t<=e.t-3300000){base=hist[q];break;}}if(!base)base=hist[0];
+    var hh=(typeof workMs==="function"?workMs(base.t,e.t):e.t-base.t)/3600000;if(!(hh>0.05))return"&ndash;";var r=(e.n-base.n)/hh;return(r>=100?Math.round(r):r.toFixed(1))+(hh<0.9?'<span style="color:var(--mut)" title="Shorter than an hour: not enough log time yet">*</span>':'');}
+  if(!keys.length)t+='<tr><td colspan="4" class="msg">Nothing logged '+(isToday?'yet today.':'that day.')+'</td></tr>';
   keys.forEach(function(hm){var e=rec[hm];
     if(e){var d=prev?e.n-prev.n:null,wk=prev?workDiff(prev.w,e.w):"";
-      t+='<tr><td><b>'+esc(fmtHM(hm))+'</b></td><td><b>'+f(e.n)+'</b></td><td>'+(d===null?'first':(d>=0?'+':'')+d)+'</td></tr>'+(wk?'<tr class="wk"><td></td><td colspan="2">Worked: '+wk+'</td></tr>':'');prev=e;}
-    else{var at=atHM(new Date(),hm).getTime();t+='<tr><td><b>'+esc(fmtHM(hm))+'</b></td><td colspan="2" class="msg">'+(at>now+60000?'upcoming':at>now-30*60000?'due now':'missed')+'</td></tr>';}});
-  t+='</table>';
+      t+='<tr><td><b>'+esc(fmtHM(hm))+'</b></td><td><b>'+f(e.n)+'</b></td><td>'+(d===null?'first':(d>=0?'+':'')+d)+'</td><td>'+lastHr(e)+'</td></tr>'+(wk?'<tr class="wk"><td></td><td colspan="3">Worked: '+wk+'</td></tr>':'');prev=e;if(e.t)hist.push(e);}
+    else{var at=atHM(new Date(),hm).getTime();t+='<tr><td><b>'+esc(fmtHM(hm))+'</b></td><td colspan="3" class="msg">'+(at>now+60000?'upcoming':at>now-30*60000?'due now':'missed')+'</td></tr>';}});
+  t+='</table>'+(hist.length>1?'<div style="font-size:12px;color:var(--mut);margin-top:6px">Avg cars/hr = cars added over about the last hour (pauses left out). * = less than an hour of log so far.</div>':'');
   var opt=ds.map(function(k){var p=k.split("-"),dt=new Date(+p[0],+p[1]-1,+p[2]);return '<option value="'+k+'"'+(k===logDay?' selected':'')+'>'+(k===today?'Today, ':'')+dt.toLocaleDateString([],{weekday:"short",month:"short",day:"numeric"})+'</option>';}).join("");
   return '<div class="card"><details id="dslogd"'+(logOpen?' open':'')+'><summary><span>Log</span><small>'+n+' logged'+(isToday?' today':'')+'</small></summary><div style="margin-top:10px"><select id="dslogsel">'+opt+'</select>'+t+'</div></details></div>';}
 function lastLog(){try{var logs=logRecs(),rec=logs[dkey(new Date())]||{},ks=Object.keys(rec).sort();if(!ks.length)return'';
@@ -2792,22 +2798,24 @@ function draw(){
   var done=D.done|0,tg=D.target>0?D.target:null,togo=tg!=null?Math.max(0,tg-done):null,pct=tg?Math.min(100,done/tg*100):0;
   var cls="chip",lab="Not started";
   if(tg&&done>=tg){lab="Complete";cls="chip go";}else if(D.paused){lab="Paused since "+tm(D.paused);cls="chip pz";}else if(D.started){lab="Receiving";cls="chip go";}
-  var h='<div class="card"><div class="hd"><div><h1>'+esc(D.vessel||"Car count")+'</h1><div class="sub">'+esc([D.yard,D.foreman?"Foreman "+D.foreman:"",D.started?"Started "+tm(D.started):""].filter(Boolean).join(" · "))+'</div></div><span class="'+cls+'">'+lab+'</span></div>'+
+  var DK=function(k){return DCL[k]===false?"":" open";};
+  var h='<div class="card"><details data-k="top"'+DK("top")+'><summary><span>'+esc(D.vessel||"Car count")+'</span><small>'+lab+'</small></summary><div style="margin-top:10px">'+
+    '<div class="sub" style="margin-bottom:10px">'+esc([D.yard,D.foreman?"Foreman "+D.foreman:"",D.started?"Started "+tm(D.started):""].filter(Boolean).join(" · "))+'</div>'+
     '<div class="prog"><span>Cars done'+(tg!=null?' of target':'')+'</span><b>'+f(done)+(tg!=null?' of '+f(tg):'')+'</b></div>'+(tg?'<div class="bar"><i style="width:'+pct.toFixed(1)+'%"></i></div>':'')+
     '<div class="tiles"><div class="t"><span>Spots</span><b>'+(D.spots?f(D.spots):"–")+'</b></div><div class="t"><span>To go</span><b>'+esc(togo!=null?f(togo):(D.togo||"–"))+'</b></div><div class="t"><span>Moves/driver</span><b>'+esc(D.mpd||"–")+'</b></div>'+
     '<div class="t"><span>Cars/last hr</span><b>'+esc(D.last||"–")+'</b></div><div class="t"><span>Est. finish</span><b>'+esc(D.eta||"–")+'</b></div><div class="t"><span>Shift started</span><b>'+(D.started?tm(D.started):"–")+'</b></div></div>'+
-    lastLog()+'<div id="dsstale"></div></div>';
+    lastLog()+'<div id="dsstale"></div></div></details></div>';
   h+=logCard();
-  h+='<div class="card"><div class="hh"><h2>Pace</h2><small>cars parked per 15 min</small></div>'+paceSvg()+'</div>';
+  h+='<div class="card"><details data-k="pace"'+DK("pace")+'><summary><span>Pace</span><small>cars parked per 15 min</small></summary><div style="margin-top:10px">'+paceSvg()+'</div></details></div>';
   var L=D.lots||[],i;
   L.forEach(function(l,i){var rows=l.rows||[],nf=rows.filter(function(r){return r.f===1;}).length,fl=-1;
-    h+='<div class="card"><div class="hh"><h2>'+(i===0?'Yard map':'')+'</h2><small>'+esc(l.lot)+'</small></div>'+
+    h+='<div class="card"><details data-k="lot'+i+'"'+DK("lot"+i)+'><summary><span>'+(i===0?'Yard map \u00b7 ':'')+esc(l.lot)+'</span><small>'+nf+' of '+rows.length+' full</small></summary><div style="margin-top:10px">'+
       (l.m&&l.m.r&&l.m.r.length?'<div class="mapw"><canvas class="map" data-i="'+i+'"></canvas></div><div class="leg"><span><i style="background:var(--acc)"></i>Car parked</span><span><i style="background:var(--e0)"></i>Open</span><span><i style="background:var(--blk)"></i>Blocked</span></div>':'')+
-      '<div class="hh" style="margin-top:14px"><h2>'+esc(l.lot)+'</h2><small>'+nf+' of '+rows.length+' full</small></div><div class="list">';
+      '<div class="list" style="margin-top:12px">';
     rows.forEach(function(r){var full=r.f===1,part=!full&&r.c>0,tag=part&&fl<0;if(tag)fl=1;
       h+='<div class="li'+(full?' full':'')+'"><div class="cb">'+(full?'✓':'')+'</div><b>'+esc(r.n)+'</b>'+(tag?'<span class="tag">filling</span>':'')+'<span>'+(full?f(r.c)+' cars':part?f(Math.max(0,r.p-r.c))+' to go':f(r.p)+' spots')+'</span></div>';});
-    h+='</div></div>';});
-  $("dsbody").innerHTML=h;paintMaps();var ld=$("dslogd");if(ld)ld.addEventListener("toggle",function(){logOpen=ld.open;});var lsel=$("dslogsel");if(lsel)lsel.onchange=function(){logDay=lsel.value;logOpen=true;draw();};
+    h+='</div></div></details></div>';});
+  $("dsbody").innerHTML=h;paintMaps();Array.prototype.forEach.call($("dsbody").querySelectorAll("details[data-k]"),function(d){d.addEventListener("toggle",function(){DCL[d.getAttribute("data-k")]=d.open;if(d.open)try{paintMaps();}catch(e){}});});var ld=$("dslogd");if(ld)ld.addEventListener("toggle",function(){logOpen=ld.open;});var lsel=$("dslogsel");if(lsel)lsel.onchange=function(){logDay=lsel.value;logOpen=true;draw();};
   $("dsupd").textContent="Updated "+tm(D.ts)+" · View only. Updates by itself.";
   var s=$("dsstale"),age=Date.now()-D.ts;
   if(age>120000){s.textContent="No new count since "+tm(D.ts)+" ("+ago(D.ts)+"). The crew's app may be closed or out of signal. Tap Request update.";s.className="on";}else s.className="";
@@ -3071,7 +3079,7 @@ jobsRender();
   ball.addEventListener("pointerdown",function(e){e.preventDefault();try{ball.setPointerCapture(e.pointerId);}catch(x){}sx=e.clientX;cx0=e.clientX;acc=0;moved=false;lt=0;ball.classList.add("dn");if(!raf2)raf2=setInterval(loop,30);});
   ball.addEventListener("pointermove",function(e){if(sx===null)return;e.preventDefault();cx0=e.clientX;});
   function upb(e){if(sx===null)return;ball.classList.remove("dn","gl","gr");knob.style.transform="";var wasTap=!moved&&Math.abs(e.clientX-sx)<10&&e.type==="pointerup";sx=null;if(raf2){clearInterval(raf2);raf2=0;}
-    if(wasTap)move(1);}
+    if(wasTap){var rb=ball.getBoundingClientRect(),rel=(e.clientX-rb.left)/Math.max(1,rb.width);move(rel<0.25?-1:1);}}
   ball.addEventListener("pointerup",upb);ball.addEventListener("pointercancel",upb);
   var c0=counts;counts=function(){var r=c0.apply(this,arguments);try{render();}catch(e){}return r;};
   var d0=draw;draw=function(){var r=d0.apply(this,arguments);try{render();}catch(e){}return r;};
