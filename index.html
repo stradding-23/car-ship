@@ -636,7 +636,7 @@ body.pv #spsc #scmode{background:#dbeafe!important;border-color:#bfdbfe!importan
 <div class="shtoast" id="shtoast" role="status" aria-live="polite"></div>
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <script>
-var APPV="2026-12-18-061218";
+var APPV="2026-12-18-062443";
 (function(){var hid=0;function go(v){var u=new URL(location.href);if(u.searchParams.get("v")===v)return false;u.searchParams.set("v",v);location.replace(u.toString());return true;}
   function chk(soft){try{fetch(location.pathname+"?nc="+Date.now(),{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){
   var m=t.match(new RegExp("\\nvar AP"+"PV=\"([^\"]+)\""));if(!m||m[1]===APPV)return;
@@ -2683,7 +2683,7 @@ function qrSheet(){var K="blair_qr_v1",cfg={a:"https://stradding-23.github.io/ca
   sh.querySelector("#qrs").onclick=function(){cfg.m="s";render();};
   sh.querySelector("#qradr").oninput=render;
   sh.querySelector("#qrno").onclick=ovClose;
-  sh.querySelector("#qrlock").onclick=function(){ovClose();GUN=false;gShow();};
+  sh.querySelector("#qrlock").onclick=function(){gForget();ovClose();GUN=false;gShow();};
   sh.querySelector("#qrcp").onclick=function(){var l=link();try{navigator.clipboard.writeText(l).then(function(){shToast("Link copied.");},function(){shToast(l);});}catch(e){shToast(l);}};
   render();}
 document.getElementById("bossb").onclick=qrSheet;
@@ -2734,7 +2734,11 @@ function qrCanvas(text,px){var q=QRX.make(text,"M")||QRX.make(text,"L");if(!q)re
 /* ===== Password gate and Supercargo (view-only) dashboard ===== */
 var GK="blair_gate_v1",GH=3024207955013367;
 function gHash(s){var a=0xdeadbeef,b=0x41c6ce57;for(var i=0,c;i<s.length;i++){c=s.charCodeAt(i);a=Math.imul(a^c,2654435761);b=Math.imul(b^c,1597334677);}a=Math.imul(a^(a>>>16),2246822507)^Math.imul(b^(b>>>13),3266489909);b=Math.imul(b^(b>>>16),2246822507)^Math.imul(a^(a>>>13),3266489909);return 4294967296*(2097151&b)+(a>>>0);}
-var GUN=false;try{localStorage.removeItem(GK);}catch(e){}
+/* Password once per shift: unlocking keeps this phone open for 14 hours, even if the app is closed or the phone sleeps. */
+var GHRS=14;function gUntil(){try{var v=JSON.parse(localStorage.getItem(GK)||"null");return v&&v.u?+v.u:0;}catch(e){return 0;}}
+function gKeep(){try{localStorage.setItem(GK,JSON.stringify({u:Date.now()+GHRS*3600000}));}catch(e){}}
+function gForget(){try{localStorage.removeItem(GK);}catch(e){}}
+var GUN=gUntil()>Date.now();if(!GUN)gForget();
 var DASH=(function(){
   var DE=document.getElementById("dash"),D=null,tmr=0;
   function $(i){return document.getElementById(i);}
@@ -2850,7 +2854,7 @@ function draw(){
   return{open:open,close:close,sync:sync};})();
 function gShow(){document.getElementById("gate").classList.add("open");DASH.close();document.getElementById("gpw").value="";document.getElementById("ger").textContent="";}
 function gOpen(){document.getElementById("gate").classList.remove("open");}
-document.getElementById("gopen").onclick=function(){var v=document.getElementById("gpw").value.trim();if(gHash("carship:"+v.toUpperCase())===GH){GUN=true;gOpen();}else document.getElementById("ger").textContent="Wrong password.";};
+document.getElementById("gopen").onclick=function(){var v=document.getElementById("gpw").value.trim();if(gHash("carship:"+v.toUpperCase())===GH){GUN=true;gKeep();gOpen();}else document.getElementById("ger").textContent="Wrong password.";};
 document.getElementById("gpw").onkeydown=function(e){if(e.key==="Enter")document.getElementById("gopen").onclick();};
 document.getElementById("gview").onclick=function(){gOpen();DASH.open();};
 document.getElementById("dsback").onclick=function(){DASH.close();if(!GUN)gShow();};
@@ -2861,8 +2865,9 @@ var GSOLD=/supercargo/i.test(location.hash+location.search)&&!GSUP;
 function gExpired(){GSUP=false;try{DASH.close();}catch(e){}GUN=false;gShow();document.getElementById("ger").textContent="This Supercargo link has expired. Ask for a new QR code.";}
 setInterval(function(){if(GSUP&&GSX&&Date.now()>GSX)gExpired();},30000);
 document.addEventListener("visibilitychange",function(){if(document.hidden){GHID=Date.now();return;}
-  if(GHID&&Date.now()-GHID>60000&&!GSUP){GUN=false;gShow();}GHID=0;});
-window.addEventListener("pageshow",function(e){if(e.persisted&&!GSUP){GUN=false;gShow();}});
+  if(GUN&&!GSUP&&gUntil()<=Date.now()){GUN=false;gForget();gShow();}GHID=0;});
+setInterval(function(){if(GUN&&!GSUP&&gUntil()<=Date.now()){GUN=false;gForget();gShow();}},60000);
+window.addEventListener("pageshow",function(e){if(e.persisted&&!GSUP&&gUntil()<=Date.now()){GUN=false;gShow();}});
 try{if(GSUP){gOpen();DASH.open();}else if(GSOLD)setTimeout(gExpired,0);}catch(e){}
 
 /* ===== Block speeds: learn how long each block takes, compared with the rest of the same job =====
