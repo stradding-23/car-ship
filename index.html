@@ -636,7 +636,7 @@ body.pv #spsc #scmode{background:#dbeafe!important;border-color:#bfdbfe!importan
 <div class="shtoast" id="shtoast" role="status" aria-live="polite"></div>
 <div class="ov" id="ov"><div class="sheet" id="sheet"></div></div>
 <script>
-var APPV="2026-11-14-090042";
+var APPV="2026-12-18-061218";
 (function(){var hid=0;function go(v){var u=new URL(location.href);if(u.searchParams.get("v")===v)return false;u.searchParams.set("v",v);location.replace(u.toString());return true;}
   function chk(soft){try{fetch(location.pathname+"?nc="+Date.now(),{cache:"no-store"}).then(function(r){return r.text();}).then(function(t){
   var m=t.match(new RegExp("\\nvar AP"+"PV=\"([^\"]+)\""));if(!m||m[1]===APPV)return;
@@ -1412,6 +1412,21 @@ document.getElementById("pstart").onclick=function(){var n=Date.now();P.start=n;
 document.getElementById("plogb").onclick=function(){P.log.push({t:Date.now(),n:TOT,w:workSnap()});psave();plogRender();paceUpdate();};
 document.getElementById("lunchb").onclick=lunchGo;lunchUI();document.getElementById("pzb").onclick=pzToggle;document.getElementById("pzb2").onclick=pzToggle;
 document.getElementById("pnew").onclick=function(){ask("Start a new shift? This clears the log and target. Cars on the lot map are not changed.","New shift",doNew);};
+/* Stale shift guard: a shift left open from an earlier day makes the running average span days,
+   so the finish estimate jumps by hours or days. Ask what to do once the last activity is 8+ hours old. */
+function lastAct(){var t=P.start||0;(P.log||[]).forEach(function(x){if(x.t>t)t=x.t;});(P.pauses||[]).forEach(function(q){if(q.s>t)t=q.s;if(q.e&&q.e>t&&q.e<=Date.now())t=q.e;});(P.conds||[]).forEach(function(q){if(q.s>t)t=q.s;if(q.e&&q.e>t)t=q.e;});return t;}
+var STALEASK=0;
+function staleCheck(){try{if(!P.start||P.stOK===P.start||STALEASK===P.start)return;var la=lastAct(),now=Date.now();if(now-la<8*3600000)return;
+  if(document.getElementById("ov").classList.contains("open")||document.getElementById("gate").classList.contains("open"))return;
+  STALEASK=P.start;var d=new Date(P.start).toLocaleString([],{weekday:"short",month:"short",day:"numeric",hour:"numeric",minute:"2-digit"});
+  var sh=ov('<h3>Old shift still open</h3><div class="nt">The shift started '+esc(d)+' was never finished. Counting on with it makes the finish time wrong by hours or days.</div>'+
+    '<div class="btns" style="flex-direction:column;gap:10px;margin-top:12px"><button id="stfin" class="pri" style="min-height:52px">Finish and save that job</button><button id="stnew" class="pri" style="min-height:52px">Start a new shift (don\'t save it)</button><button id="stkeep">Keep it open</button></div>');
+  document.getElementById("ov").classList.add("mid");
+  sh.querySelector("#stfin").onclick=function(){ovClose();finishDlg();};
+  sh.querySelector("#stnew").onclick=function(){ovClose();doNew();};
+  sh.querySelector("#stkeep").onclick=function(){P.stOK=P.start;psave();ovClose();};}catch(e){}}
+setTimeout(staleCheck,3000);setInterval(staleCheck,300000);document.addEventListener("visibilitychange",function(){if(!document.hidden)setTimeout(staleCheck,1500);});
+document.getElementById("gopen").addEventListener("click",function(){setTimeout(staleCheck,800);});
 function doNew(){
   P={target:null,start:null,log:[],pauses:[],conds:[],drivers:P.drivers};psave();document.getElementById("ptarget").value="";plogRender();paceUpdate();fcRender();}
 function esc(t){return String(t).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c];});}
@@ -1819,8 +1834,9 @@ function jobPoints(start,finish){var pts=[];
   P.log.forEach(function(e){if(e&&e.w&&e.t>start&&e.t<finish)pts.push({t:e.t,w:e.w});});
   Object.keys(TL.logs).forEach(function(d){var r=TL.logs[d]||{};for(var h in r){var e=r[h];if(e&&e.w&&e.t>start&&e.t<finish)pts.push({t:e.t,w:e.w});}});
   pts.sort(function(a,b){return a.t-b.t;});return pts;}
+function jobBad(j){if(!j)return true;if(j.start&&j.finish&&j.finish-j.start>20*3600000)return true;if(j.seg&&j.seg.some(function(x){return x&&(x[0]>16||x[1]<0);}))return true;return !!j.bad;}
 function jobFactor(lot){var all=[],mine=[];
-  for(var id in JOBS){var j=JOBS[id];if(!j||!(j.k>0))continue;all.push(j.k);if(lot&&j.lot===lot)mine.push(j.k);}
+  for(var id in JOBS){var j=JOBS[id];if(!j||!(j.k>0)||jobBad(j))continue;all.push(j.k);if(lot&&j.lot===lot)mine.push(j.k);}
   var k=null,n=0,src=null;if(mine.length){k=jMedian(mine);n=mine.length;src=lot;}else if(all.length){k=jMedian(all);n=all.length;}
   if(k==null)return null;return{k:Math.max(0.5,Math.min(2,k)),n:n,lot:src};}
 function curLot(){if(!P.start||!P.log.length||!P.log[0].w)return null;return domLot(wLots(P.log[0].w,workSnap()));}
@@ -1987,7 +2003,7 @@ function segsOf(L){var out=[],ids=cfIds(),now=Date.now();
   return out;}
 function condLearn(){var now=Date.now(),key=Object.keys(JOBS||{}).length+"|"+(P.log||[]).length+"|"+(P.conds||[]).length+"|"+(P.pauses||[]).length+"|"+TOT;
   if(CLC&&CLC.key===key&&now-CLC.t<15000)return CLC.r;
-  var jobs=[];for(var id in JOBS){var j=JOBS[id];if(j&&j.seg&&j.seg.length)jobs.push(j.seg);}
+  var jobs=[];for(var id in JOBS){var j=JOBS[id];if(j&&j.seg&&j.seg.length&&!jobBad(j))jobs.push(j.seg);}
   if(P.start&&P.log&&P.log.length&&P.log.length>0)jobs.push(segsOf(P.log.concat([{t:now,n:TOT}])));
   var acc={},ids=cfIds();ids.forEach(function(i){acc[i]={w:0,s:0};});
   jobs.forEach(function(sg){sg=(sg||[]).filter(function(x){return x&&x.length>=2;}).map(function(x){return [x[0],x[1],(x[2]&&typeof x[2]==="object")?x[2]:{}];});var ch=0,cn=0;sg.forEach(function(x){var tot=0;for(var k in x[2])tot+=x[2][k];if(tot<0.1&&x[0]>0.05){ch+=x[0];cn+=x[1];}});
@@ -2382,7 +2398,7 @@ function iwApply(){var v=IW.v,lots=IW.lots,fin=function(){};
       m.textContent="Shrinking the photo\u2026";var small=await fcShrink(file);fcRead(small);}catch(e){m.textContent="Could not start: "+String((e&&e.message)||e).slice(0,80);}}})();
 
 var FC_V=1320,FC_F=1,FC_VAN=4,FC_H=5;/* 15 mph, 1 min other per car (30 s walk to van + 30 s at ship), vans leave with 4+ */
-function fcModel(){var xs=[],ys=[];for(var id in JOBS){var j=JOBS[id];if(!j||!(j.base>0)||!(j.drivers>1.5)||!(j.haul>0))continue;
+function fcModel(){var xs=[],ys=[];for(var id in JOBS){var j=JOBS[id];if(!j||!(j.base>0)||!(j.drivers>1.5)||!(j.haul>0)||jobBad(j))continue;
     var cyc=60*j.drivers/j.base;xs.push(j.haul/1000);ys.push(cyc*(1-((FC_VAN-1)/2)/j.drivers));}
   var v=FC_V,f=FC_F,fit=false,n=xs.length;
   if(n>=5){var mx=0,my=0,i;for(i=0;i<n;i++){mx+=xs[i];my+=ys[i];}mx/=n;my/=n;var sxx=0,sxy=0;for(i=0;i<n;i++){sxx+=(xs[i]-mx)*(xs[i]-mx);sxy+=(xs[i]-mx)*(ys[i]-my);}
@@ -2885,7 +2901,7 @@ function blkJob(start,fin,drv){if(!P.log||!P.log.length||!P.log[0].w)return null
 var _jobBuild=jobBuild;
 jobBuild=function(fin,cars){var j=_jobBuild(fin,cars);try{var b=blkJob(P.start,fin,P.drivers||0);if(b)j.blk=b;}catch(e){console.warn("blocks",e);}return j;};
 function blkLearned(){var o={};
-  for(var id in JOBS){var j=JOBS[id];if(!j||!j.blk)continue;
+  for(var id in JOBS){var j=JOBS[id];if(!j||!j.blk||jobBad(j))continue;
     for(var l in j.blk)for(var b in j.blk[l]){var v=j.blk[l][b];if(!v||!(v.r>0))continue;
       var x=(o[l]=o[l]||{})[b]||(o[l][b]={r:[],dm:[],c:0});x.r.push(v.r);if(v.dm>0)x.dm.push(v.dm);x.c+=v.c||0;}}
   for(var l2 in o)for(var b2 in o[l2]){var y=o[l2][b2];y.n=y.r.length;y.k=Math.max(0.5,Math.min(2.5,jMedian(y.r)));y.d=y.dm.length?jMedian(y.dm):null;}
